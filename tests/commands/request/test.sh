@@ -325,6 +325,22 @@ egrep "👷 Forcing worker config image quay.io/testing-farm/ranch-public:latest
 tail -n+6 output | tr -d '\n' | jq -r '.settings.worker.image' | egrep '^quay.io/testing-farm/worker:latest$'
 tail -n+6 output | tr -d '\n' | jq -r '.settings.worker."config-image"' | egrep '^quay.io/testing-farm/ranch-public:latest$'
 
+# profiles-image option
+testinfo "profiles-image option"
+testing-farm request --dry-run --compose Fedora --profiles-image quay.io/testing-farm/profiles:latest | tee output
+egrep "👷 Forcing profiles image quay.io/testing-farm/profiles:latest" output
+tail -n+5 output | tr -d '\n' | jq -r '.settings.worker."profiles-image"' | egrep '^quay.io/testing-farm/profiles:latest$'
+
+# combined worker-image, worker-config-image and profiles-image options
+testinfo "combined worker-image, worker-config-image and profiles-image options"
+testing-farm request --dry-run --compose Fedora --worker-image quay.io/testing-farm/worker:latest --worker-config-image quay.io/testing-farm/ranch-public:latest --profiles-image quay.io/testing-farm/profiles:latest | tee output
+egrep "👷 Forcing worker image quay.io/testing-farm/worker:latest" output
+egrep "👷 Forcing worker config image quay.io/testing-farm/ranch-public:latest" output
+egrep "👷 Forcing profiles image quay.io/testing-farm/profiles:latest" output
+tail -n+7 output | tr -d '\n' | jq -r '.settings.worker.image' | egrep '^quay.io/testing-farm/worker:latest$'
+tail -n+7 output | tr -d '\n' | jq -r '.settings.worker."config-image"' | egrep '^quay.io/testing-farm/ranch-public:latest$'
+tail -n+7 output | tr -d '\n' | jq -r '.settings.worker."profiles-image"' | egrep '^quay.io/testing-farm/profiles:latest$'
+
 # user webpage
 testinfo "test user webpage"
 testing-farm request --dry-run --compose Fedora --user-webpage "https://example.com" --user-webpage-icon "https://example.com/icon.png" --user-webpage-name "Example CI" | tee output

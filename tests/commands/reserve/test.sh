@@ -138,6 +138,22 @@ egrep "👷 Forcing worker config image quay.io/testing-farm/ranch-public:latest
 tail -n+7 output | tr -d '\n' | jq -r '.settings.worker.image' | egrep '^quay.io/testing-farm/worker:latest$'
 tail -n+7 output | tr -d '\n' | jq -r '.settings.worker."config-image"' | egrep '^quay.io/testing-farm/ranch-public:latest$'
 
+# profiles-image option
+testinfo "profiles-image option"
+testing-farm reserve --dry-run --compose Fedora --profiles-image quay.io/testing-farm/profiles:latest | tee output
+egrep "👷 Forcing profiles image quay.io/testing-farm/profiles:latest" output
+tail -n+6 output | tr -d '\n' | jq -r '.settings.worker."profiles-image"' | egrep '^quay.io/testing-farm/profiles:latest$'
+
+# combined worker-image, worker-config-image and profiles-image options
+testinfo "combined worker-image, worker-config-image and profiles-image options"
+testing-farm reserve --dry-run --compose Fedora --worker-image quay.io/testing-farm/worker:latest --worker-config-image quay.io/testing-farm/ranch-public:latest --profiles-image quay.io/testing-farm/profiles:latest | tee output
+egrep "👷 Forcing worker image quay.io/testing-farm/worker:latest" output
+egrep "👷 Forcing worker config image quay.io/testing-farm/ranch-public:latest" output
+egrep "👷 Forcing profiles image quay.io/testing-farm/profiles:latest" output
+tail -n+8 output | tr -d '\n' | jq -r '.settings.worker.image' | egrep '^quay.io/testing-farm/worker:latest$'
+tail -n+8 output | tr -d '\n' | jq -r '.settings.worker."config-image"' | egrep '^quay.io/testing-farm/ranch-public:latest$'
+tail -n+8 output | tr -d '\n' | jq -r '.settings.worker."profiles-image"' | egrep '^quay.io/testing-farm/profiles:latest$'
+
 # tags, just test it is accepted
 testinfo "test tags"
 testing-farm reserve --dry-run --tag ArtemisUseSpot=false -t Business=TestingFarm 2>&1 | tee output

@@ -58,27 +58,38 @@ def get_artifacts_url(request):
     return (request.get('run', {}) or {}).get('artifacts', '<unavailable>')
 
 
-def get_ranch(artifacts_url):
+def _ranch_from_artifacts_url(artifacts_url):
     """
-    Deduce ranch according to artifacts url.
+    Deduce ranch from the artifacts URL (fallback heuristic).
     """
     if 'unavailable' in artifacts_url:
-        return '<unknown>'
+        return None
 
-    if 'redhat.com' in artifacts_url:
+    if 'redhat.com' in artifacts_url or 'redhat.testing.farm' in artifacts_url:
         return 'redhat'
 
-    if 'testing-farm.io' in artifacts_url:
+    if 'testing-farm.io' in artifacts_url or 'public.testing.farm' in artifacts_url:
         return 'public'
 
-    return '<unrecognized ranch>'
+    return None
 
 
-def get_ranch_colored(artifacts_url):
+def get_ranch(request):
     """
-    Deduce ranch according to artifacts url and return with color formatting.
+    Get ranch from request with fallback to deducing from artifacts URL.
     """
-    ranch = get_ranch(artifacts_url)
+    ranch = request.get('ranch')
+    if ranch:
+        return ranch
+
+    return _ranch_from_artifacts_url(get_artifacts_url(request)) or '<unknown>'
+
+
+def get_ranch_colored(request):
+    """
+    Get ranch with color formatting.
+    """
+    ranch = get_ranch(request)
 
     if ranch == 'redhat':
         return '[red]redhat[/red]'
@@ -196,8 +207,7 @@ def render_reservation_table(requests_json: Any, show_utc: bool) -> None:
     ip_map = {req['id']: ip for req, ip in ip_results}
 
     for request in sorted_requests:
-        artifacts_url = get_artifacts_url(request)
-        ranch = get_ranch_colored(artifacts_url)
+        ranch = get_ranch_colored(request)
 
         # Get environment info
         envs = []
@@ -350,7 +360,7 @@ def render_table(
         row = [
             f"[link={artifacts_url}]{request['id']}[/link]" if artifacts_url != '<unavailable>' else request['id'],
             get_state_icon(request),
-            get_ranch_colored(artifacts_url),
+            get_ranch_colored(request),
             f"[yellow]{request_type_human}[/yellow]",
             "\n".join(envs),
             f"{git_type} [link={url}]{git_url}[/link] [green]({short_ref})[/green]",
@@ -454,7 +464,7 @@ def render_text(requests_json: Any, brief: bool, show_utc: bool = False, show_to
 
         # Get artifacts URL and ranch
         artifacts_url = get_artifacts_url(request_item)
-        ranch = get_ranch_colored(artifacts_url)
+        ranch = get_ranch_colored(request_item)
 
         table.add_row(f"[{header_style}]Artifacts[/{header_style}]", f"[link={artifacts_url}]{artifacts_url}[/link]")
         table.add_row(f"[{header_style}]Ranch[/{header_style}]", ranch)

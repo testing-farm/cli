@@ -85,6 +85,8 @@ $CONTAINER_RUNTIME run \
     --interactive \
     --network=host $SET_NO_COLOR \
     --env TESTING_FARM_API_TOKEN=$TESTING_FARM_API_TOKEN \
+    --env TESTING_FARM_API_URL=${TESTING_FARM_API_URL:-https://api.testing-farm.io} \
+    --env TESTING_FARM_INTERNAL_API_URL=${TESTING_FARM_INTERNAL_API_URL:-https://internal.api.testing-farm.io} \
     --env REQUESTS_CA_BUNDLE=$ALPINE_CA_PATH \
     $TTY \
     $MOUNT_GIT \

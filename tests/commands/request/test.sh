@@ -453,5 +453,10 @@ testing-farm request --dry-run --compose Fedora --hardware compatible.distro='rh
 tail -n+4 output | jq -r '.environments[].hardware.compatible.distro[0]' | egrep '^rhel-8.6$'
 tail -n+4 output | jq -r '.environments[].hardware.compatible.distro[1]' | egrep '^rhel-8.7$'
 
+# test retention option
+testinfo "test retention option"
+testing-farm request --dry-run --compose Fedora --retention 1y | tee output
+tail -n+4 output | jq -r '.settings.artifacts.retention' | egrep '^1y$'
+
 # remove temporary directory
 rm -rf $TMPDIR

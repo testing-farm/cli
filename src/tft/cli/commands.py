@@ -36,8 +36,10 @@ from tft.cli.utils import (
     edit_with_editor,
     exit_error,
     extract_uuid,
+    format_datetime_str,
     handle_400_response,
     handle_401_response,
+    handle_422_response,
     hw_constraints,
     install_http_retries,
     normalize_multistring_option,
@@ -315,6 +317,15 @@ OPTION_WORKER_CONFIG_IMAGE: Optional[str] = typer.Option(
     None,
     "--worker-config-image",
     help="Force worker config container image. Requires Testing Farm developer permissions.",
+)
+OPTION_RETENTION: Optional[str] = typer.Option(
+    None,
+    "--retention",
+    metavar="DURATION",
+    help=(
+        "Artifact retention period after request completion (e.g. '7d', '3m', '1y'). "
+        "Accepted units: d (days), m (30-day months), y (365-day years)."
+    ),
 )
 OPTION_PARALLEL_LIMIT: Optional[int] = typer.Option(
     None,
@@ -781,6 +792,32 @@ def _get_request_summary(request: dict, session: requests.Session):
     }
 
 
+def _set_request_retention(request: Dict[str, Any], retention: Optional[str]) -> None:
+    """Populate settings.artifacts.retention in request payload without clobbering other settings."""
+    if retention is None:
+        return
+    if not isinstance(request.get("settings"), dict):
+        request["settings"] = {}
+    if not isinstance(request["settings"].get("artifacts"), dict):
+        request["settings"]["artifacts"] = {}
+    request["settings"]["artifacts"]["retention"] = retention
+
+
+def _print_watch_retention(request: Dict[str, Any], printer: Any) -> None:
+    """Print artifact expiration or removal timestamp when a request reaches a terminal state."""
+    artifacts_removed_at = request.get('artifacts_removed_at')
+    artifacts_expire_at = request.get('artifacts_expire_at')
+
+    if artifacts_removed_at:
+        removed_display = format_datetime_str(artifacts_removed_at, show_utc=True)
+        printer(f"🗑️  artifacts removed [blue]{removed_display}[/blue]")
+    elif artifacts_expire_at:
+        expire_display = format_datetime_str(artifacts_expire_at, show_utc=True)
+        retention = ((request.get('settings') or {}).get('artifacts') or {}).get('retention')
+        retention_info = f" (retention: {retention})" if retention else ""
+        printer(f"⏳ artifacts expire [blue]{expire_display}[/blue]{retention_info}")
+
+
 def _print_summary_table(summary: dict, format: Optional[WatchFormat], show_details=True):
     if not format == WatchFormat.text:
         # Nothing to do, table is printed only when text output is requested
@@ -956,6 +993,7 @@ def watch(
             overall = request["result"]["overall"]
             if overall in ["passed", "skipped"]:
                 _console_print("✅ tests passed", style="green")
+                _print_watch_retention(request, _console_print)
                 if not skip_summary:
                     _print_summary_table(request_summary, format)
                 raise typer.Exit()
@@ -964,6 +1002,7 @@ def watch(
                 _console_print(f"❌ tests {overall}", style="red")
                 if overall == "error":
                     _console_print(f"{request['result']['summary']}", style="red")
+                _print_watch_retention(request, _console_print)
                 if not skip_summary:
                     _print_summary_table(request_summary, format)
                 raise typer.Exit(code=1)
@@ -975,12 +1014,15 @@ def watch(
                 else '\n'.join(note['message'] for note in request['notes'])
             )
             _console_print(f"📛 pipeline error\n{msg}", style="red")
+            _print_watch_retention(request, _console_print)
             if not skip_summary:
                 _print_summary_table(request_summary, format)
             raise typer.Exit(code=2)
 
         elif state in ["canceled", "cancel-requested"]:
             _console_print("⚠️ pipeline cancelled", style="yellow")
+            if state == "canceled":
+                _print_watch_retention(request, _console_print)
             raise typer.Exit(code=3)
 
         if no_wait:
@@ -1073,6 +1115,7 @@ def request(
     no_wait: bool = typer.Option(False, help="Skip waiting for request completion."),
     worker_image: Optional[str] = OPTION_WORKER_IMAGE,
     worker_config_image: Optional[str] = OPTION_WORKER_CONFIG_IMAGE,
+    retention: Optional[str] = OPTION_RETENTION,
     redhat_brew_build: List[str] = OPTION_REDHAT_BREW_BUILD,
     fedora_koji_build: List[str] = OPTION_FEDORA_KOJI_BUILD,
     fedora_copr_build: List[str] = OPTION_FEDORA_COPR_BUILD,
@@ -1419,6 +1462,8 @@ def request(
         request["settings"]["worker"] = request["settings"].get("worker", {})
         request["settings"]["worker"]["config-image"] = worker_config_image
 
+    _set_request_retention(request, retention)
+
     if not user_webpage and (user_webpage_name or user_webpage_icon):
         exit_error("The user-webpage-name and user-webpage-icon can be used only with user-webpage option")
 
@@ -1442,6 +1487,9 @@ def request(
 
     if response.status_code == 400:
         handle_400_response(response, api_url, api_token)
+
+    if response.status_code == 422:
+        handle_422_response(response)
 
     if response.status_code != 200:
         print(response.text)
@@ -1499,6 +1547,7 @@ def restart(
     tmt_finish: Optional[List[str]] = _generate_tmt_extra_args("finish"),
     worker_image: Optional[str] = OPTION_WORKER_IMAGE,
     worker_config_image: Optional[str] = OPTION_WORKER_CONFIG_IMAGE,
+    retention: Optional[str] = OPTION_RETENTION,
     no_wait: bool = typer.Option(False, help="Skip waiting for request completion."),
     dry_run: bool = OPTION_DRY_RUN,
     pipeline_type: Optional[PipelineType] = OPTION_PIPELINE_TYPE,
@@ -1725,6 +1774,8 @@ def restart(
         # it is required to have also pipeline key set, otherwise API will fail
         request["settings"]["pipeline"] = request["settings"].get("pipeline", {})
 
+    _set_request_retention(request, retention)
+
     if pipeline_type or parallel_limit:
         if "settings" not in request:
             request["settings"] = {}
@@ -1812,6 +1863,9 @@ def restart(
     if response.status_code == 400:
         handle_400_response(response, str(effective_target_api_url), effective_target_api_token)
 
+    if response.status_code == 422:
+        handle_422_response(response)
+
     if response.status_code != 200:
         print(response.text)
         exit_error(f"Unexpected error. Please file an issue to {settings.ISSUE_TRACKER}.")
@@ -1839,6 +1893,7 @@ def run(
     hardware: List[str] = OPTION_HARDWARE,
     variables: Optional[List[str]] = OPTION_VARIABLES,
     secrets: Optional[List[str]] = OPTION_SECRETS,
+    retention: Optional[str] = OPTION_RETENTION,
     dry_run: bool = OPTION_DRY_RUN,
     verbose: bool = typer.Option(False, help="Be verbose."),
     # NOTE: we cannot use ARGUMENT_API_* because it would collide with command,
@@ -1882,6 +1937,7 @@ def run(
     environment["variables"]["SCRIPT"] = " ".join(command)
 
     request["environments"] = [environment]
+    _set_request_retention(request, retention)
 
     # submit request to Testing Farm
     post_url = urllib.parse.urljoin(api_url, "v0.1/requests")
@@ -1903,7 +1959,10 @@ def run(
         handle_401_response(response)
 
     if response.status_code == 400:
-        exit_error(f"Request is invalid. Please file an issue to {settings.ISSUE_TRACKER}")
+        handle_400_response(response, api_url, api_token)
+
+    if response.status_code == 422:
+        handle_422_response(response)
 
     if response.status_code != 200:
         print(response.text)
@@ -2033,6 +2092,7 @@ def reserve(
     autoconnect: bool = _option_autoconnect(RESERVE_PANEL_GENERAL),
     worker_image: Optional[str] = OPTION_WORKER_IMAGE,
     worker_config_image: Optional[str] = OPTION_WORKER_CONFIG_IMAGE,
+    retention: Optional[str] = OPTION_RETENTION,
     security_group_rule_ingress: Optional[List[str]] = OPTION_SECURITY_GROUP_RULE_INGRESS,
     security_group_rule_egress: Optional[List[str]] = OPTION_SECURITY_GROUP_RULE_EGRESS,
     skip_guest_setup: bool = OPTION_SKIP_GUEST_SETUP,
@@ -2204,10 +2264,13 @@ def reserve(
 
     # in case the reservation duration is more than the pipeline timeout, adjust also the pipeline timeout
     if reservation_duration > DEFAULT_PIPELINE_TIMEOUT:
-        request["settings"] = {"pipeline": {"timeout": reservation_duration}}
+        request["settings"] = request.get("settings") or {}
+        request["settings"]["pipeline"] = {"timeout": reservation_duration}
         console.print(f"⏳ Maximum reservation time is {reservation_duration} minutes")
     else:
         console.print(f"⏳ Maximum reservation time is {DEFAULT_PIPELINE_TIMEOUT} minutes")
+
+    _set_request_retention(request, retention)
 
     # submit request to Testing Farm
     post_url = urllib.parse.urljoin(api_url, "v0.1/requests")
@@ -2228,6 +2291,9 @@ def reserve(
 
     if response.status_code == 400:
         handle_400_response(response, api_url, api_token)
+
+    if response.status_code == 422:
+        handle_422_response(response)
 
     if response.status_code != 200:
         print(response.text)

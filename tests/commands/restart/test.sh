@@ -286,3 +286,60 @@ egrep "⛔ API token is invalid. See https://docs.testing-farm.io/Testing%20Farm
 testinfo "test both --test and --test-filter options with --reserve"
 testing-farm restart --dry-run --reserve --test "my-test" --test-filter "tag:smoke" https://api.dev.testing-farm.io/v0.1/requests/40cafaa3-0efa-4abf-a20b-a6ad87e84527 | tee output
 egrep "⛔ API token is invalid. See https://docs.testing-farm.io/Testing%20Farm/0.1/onboarding.html for more information." output
+
+# test retention preserve and override on restart
+testinfo "test retention preserve and override on restart"
+python3 - "$TMPDIR/retention_port" << 'EOF' &
+import http.server
+import json
+import socketserver
+import sys
+
+port_file = sys.argv[1]
+
+class ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        payload = {
+            "id": "40cafaa3-0efa-4abf-a20b-a6ad87e84527",
+            "environments_requested": [{"arch": "x86_64", "os": {"compose": "Fedora-40"}}],
+            "test": {"fmf": {"url": "https://example.com", "ref": "main"}},
+            "settings": {"artifacts": {"retention": "1y"}},
+        }
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode())
+
+server = ReusableTCPServer(("localhost", 0), Handler)
+with open(port_file, "w") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+EOF
+MOCK_PID_RETENTION=$!
+for _ in $(seq 1 50); do
+    if [ -s "$TMPDIR/retention_port" ]; then
+        break
+    fi
+    sleep 0.1
+done
+RETENTION_PORT=$(cat "$TMPDIR/retention_port")
+
+TESTING_FARM_API_URL="http://localhost:$RETENTION_PORT" \
+TESTING_FARM_INTERNAL_API_URL="http://localhost:$RETENTION_PORT" \
+TESTING_FARM_API_TOKEN=some-token \
+testing-farm restart --dry-run 40cafaa3-0efa-4abf-a20b-a6ad87e84527 | tee output
+sed -n '/^{/,$p' output | tr -d '\n' | jq -r '.settings.artifacts.retention' | egrep '^1y$'
+
+TESTING_FARM_API_URL="http://localhost:$RETENTION_PORT" \
+TESTING_FARM_INTERNAL_API_URL="http://localhost:$RETENTION_PORT" \
+TESTING_FARM_API_TOKEN=some-token \
+testing-farm restart --dry-run --retention 30d 40cafaa3-0efa-4abf-a20b-a6ad87e84527 | tee output
+sed -n '/^{/,$p' output | tr -d '\n' | jq -r '.settings.artifacts.retention' | egrep '^30d$'
+
+kill $MOCK_PID_RETENTION 2>/dev/null || true

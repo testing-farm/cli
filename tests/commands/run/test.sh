@@ -55,3 +55,8 @@ tail -n+2 output | jq -r .environments[].hardware.memory | grep -E '^>=4GB$'
 tail -n+2 output | jq -r '.environments[].hardware.virtualization."is-virtualized"' | grep -E '^false$'
 tail -n+2 output | jq -r '.environments[].hardware.cpu.flag[0]' | grep -E '^avx$'
 tail -n+2 output | jq -r '.environments[].hardware.cpu.flag[1]' | grep -E '^!= avx2$'
+
+# retention
+testinfo "retention"
+testing-farm run --dry-run --retention 90d -- echo hello | tee output
+tail -n+2 output | jq -r '.settings.artifacts.retention' | grep -E '^90d$'

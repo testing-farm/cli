@@ -184,6 +184,31 @@ def handle_400_response(response: requests.Response, api_url: str, api_token: st
     )
 
 
+def handle_422_response(response: requests.Response) -> NoReturn:
+    """Handle 422 Unprocessable Entity responses."""
+    try:
+        data = response.json()
+        message = data.get('message') or data.get('detail') or response.text
+    except (requests.exceptions.JSONDecodeError, AttributeError):
+        message = response.text
+    exit_error(f"Validation error: {message}")
+
+
+def format_datetime_str(dt_str: Optional[str], show_utc: bool = False) -> str:
+    """Format an ISO datetime string to a more readable format."""
+    if not dt_str or dt_str == 'N/A':
+        return "N/A"
+    try:
+        dt_obj = pendulum.parse(dt_str, tz="UTC")
+        if show_utc:
+            return dt_obj.format("YYYY-MM-DD [at] HH:mm:ss") + " UTC"
+        local_dt = dt_obj.in_timezone(pendulum.local_timezone())
+        tz_name = local_dt.timezone_name
+        return local_dt.format("YYYY-MM-DD [at] HH:mm:ss") + f" {tz_name}"
+    except (ValueError, TypeError):
+        return dt_str
+
+
 def cmd_output_or_exit(command: str, error: str) -> str:
     """Return local command output or exit with given error message"""
     try:
@@ -499,7 +524,7 @@ def install_http_retries(
         + status_forcelist_extend,
         "backoff_factor": retry_backoff_factor,
     }
-    params[allowed_retry_parameter] = ['HEAD', 'GET', 'POST', 'DELETE', 'PUT']
+    params[allowed_retry_parameter] = ['HEAD', 'GET', 'POST', 'DELETE', 'PUT', 'PATCH']
     retry_strategy = NoSSLRetry(**params)
 
     timeout_adapter = TimeoutHTTPAdapter(

@@ -170,5 +170,10 @@ testing-farm reserve --dry-run --tmt-environment FirstKey=FirstValue -T SecondKe
 tail -n+5 output | tr -d '\n' | jq -r .environments[].tmt.environment.FirstKey | egrep '^FirstValue$'
 tail -n+5 output | tr -d '\n' | jq -r .environments[].tmt.environment.SecondKey | egrep '^SecondValue$'
 
+# test retention option
+testinfo "test retention option"
+testing-farm reserve --dry-run --retention 6m | tee output
+tail -n+5 output | tr -d '\n' | jq -r '.settings.artifacts.retention' | egrep '^6m$'
+
 # remove temporary directory
 rm -rf $TMPDIR

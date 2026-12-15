@@ -36,6 +36,7 @@ from tft.cli.utils import (
     console_stderr,
     exit_error,
     extract_uuid,
+    format_datetime_str,
     handle_401_response,
     handle_response_errors,
     install_http_retries,
@@ -263,7 +264,7 @@ def render_table(
     """
     table = Table(show_header=True, header_style="bold magenta", expand=True)
 
-    for column in ["artifacts", "state", "ranch", "type", "env", "git", "created", "started", "finished"]:
+    for column in ["artifacts", "state", "ranch", "type", "env", "git", "created", "started", "finished", "expires"]:
         table.add_column(column, justify="left" if column in ["env", "git"] else "center")
 
     if show_token_id:
@@ -357,6 +358,30 @@ def render_table(
         started_display = format_time_display(started_dt)
         finished_display = format_time_display(finished_dt)
 
+        def parse_optional_dt(dt_str: Optional[str]) -> Any:
+            if not dt_str:
+                return None
+            try:
+                return pendulum.parse(dt_str, tz="UTC")
+            except (ValueError, TypeError):
+                return None
+
+        artifacts_removed_at = request.get('artifacts_removed_at')
+        artifacts_expire_at = request.get('artifacts_expire_at')
+
+        if artifacts_removed_at:
+            if show_time:
+                removed_dt = parse_optional_dt(artifacts_removed_at)
+                removed_time = format_time_display(removed_dt) if removed_dt is not None else str(artifacts_removed_at)
+                expires_display = f"removed ({removed_time})"
+            else:
+                expires_display = "removed"
+        elif artifacts_expire_at:
+            expire_dt = parse_optional_dt(artifacts_expire_at)
+            expires_display = format_time_display(expire_dt)
+        else:
+            expires_display = "N/A"
+
         row = [
             f"[link={artifacts_url}]{request['id']}[/link]" if artifacts_url != '<unavailable>' else request['id'],
             get_state_icon(request),
@@ -367,6 +392,7 @@ def render_table(
             created_display,
             started_display,
             finished_display,
+            expires_display,
         ]
 
         if show_token_id:
@@ -379,28 +405,6 @@ def render_table(
         return
 
     print(table)
-
-
-def _format_datetime_str(dt_str, show_utc=False):
-    """Formats an ISO datetime string to a more readable format."""
-
-    if not dt_str or dt_str == 'N/A':
-        return "N/A"
-    try:
-        # Parse with pendulum, handling UTC properly
-        dt_obj = pendulum.parse(dt_str, tz="UTC")
-
-        if show_utc:
-            # Show in UTC
-            return dt_obj.format("YYYY-MM-DD [at] HH:mm:ss") + " UTC"
-        else:
-            # Show in local timezone by default
-            local_dt = dt_obj.in_timezone(pendulum.local_timezone())
-            tz_name = local_dt.timezone_name
-            return local_dt.format("YYYY-MM-DD [at] HH:mm:ss") + f" {tz_name}"
-    except (ValueError, TypeError):
-        # if parsing fails, return the original string
-        return dt_str
 
 
 def _format_time(seconds):
@@ -480,7 +484,7 @@ def render_text(requests_json: Any, brief: bool, show_utc: bool = False, show_to
 
         table.add_row(
             f"[{header_style}]Created[/{header_style}]",
-            _format_datetime_str(request_item.get('created'), show_utc=show_utc),
+            format_datetime_str(request_item.get('created'), show_utc=show_utc),
         )
 
         # Add started time if available
@@ -504,6 +508,18 @@ def render_text(requests_json: Any, brief: bool, show_utc: bool = False, show_to
             else:
                 finished_display += f" {finished_localized.timezone_name}"
             table.add_row(f"[{header_style}]Finished[/{header_style}]", finished_display)
+
+        if request_item.get('artifacts_expire_at'):
+            table.add_row(
+                f"[{header_style}]Artifacts Expire[/{header_style}]",
+                format_datetime_str(request_item.get('artifacts_expire_at'), show_utc=show_utc),
+            )
+
+        if request_item.get('artifacts_removed_at'):
+            table.add_row(
+                f"[{header_style}]Artifacts Removed[/{header_style}]",
+                format_datetime_str(request_item.get('artifacts_removed_at'), show_utc=show_utc),
+            )
 
         if not brief:
             table.add_row(

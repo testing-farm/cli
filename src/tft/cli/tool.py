@@ -8,6 +8,7 @@ import typer
 import tft.cli.commands as commands
 from tft.cli.command.composes import composes
 from tft.cli.command.listing import listing
+from tft.cli.command.retention import retention
 from tft.cli.config import settings
 
 app = typer.Typer()
@@ -37,6 +38,7 @@ app.command(name="list")(listing)
 app.command()(commands.request)
 app.command()(commands.restart)
 app.command()(commands.reserve)
+app.command()(retention)
 app.command()(commands.run)
 app.command()(commands.version)
 app.command()(commands.watch)
